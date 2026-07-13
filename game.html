@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Memory Game Pro</title>
+  <style>
+    body {
+      font-family: Arial;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+    }
+
+    .container {
+      background: #f5f5f5;
+      padding: 20px;
+      border-radius: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+      text-align: center;
+      width: 320px;
+    }
+
+    .info {
+      display: flex;
+      justify-content: space-around;
+      font-weight: bold;
+      margin: 10px 0;
+    }
+
+    .grid {
+      display: grid;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .card {
+      width: 70px;
+      height: 70px;
+      perspective: 1000px;
+    }
+
+    .inner {
+      width: 100%;
+      height: 100%;
+      transition: transform 0.6s;
+      transform-style: preserve-3d;
+      position: relative;
+    }
+
+    .flipped .inner {
+      transform: rotateY(180deg);
+    }
+
+    .front, .back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      backface-visibility: hidden;
+      font-size: 26px;
+      box-shadow: 0 5px 10px rgba(0,0,0,0.2);
+    }
+
+    .front { background: #444; }
+    .back {
+      background: orange;
+      transform: rotateY(180deg);
+    }
+
+    .matched .back {
+      background: green;
+    }
+
+    button {
+      background: linear-gradient(45deg, #ff9800, #ff5722);
+      color: white;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      margin: 5px;
+      cursor: pointer;
+    }
+
+    /* Popup */
+    .popup {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      justify-content: center;
+      align-items: center;
+      background: rgba(0,0,0,0.6);
+    }
+
+    .popup-content {
+      background: white;
+      padding: 20px;
+      border-radius: 15px;
+      text-align: center;
+      animation: pop 0.5s ease;
+    }
+
+    @keyframes pop {
+      0% { transform: scale(0); }
+      100% { transform: scale(1); }
+    }
+
+    .dark {
+      background: #121212;
+      color: white;
+    }
+
+    .dark .container {
+      background: #1e1e1e;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+  <h2>🧠 Memory Game</h2>
+
+  <div class="info">
+    ⏱️ <span id="time">0</span>s  
+    📊 <span id="moves">0</span>  
+    🏆 <span id="best"></span>
+  </div>
+
+  <button onclick="toggleDarkMode()">🌙</button>
+  <button onclick="toggleMusic()">🎵</button>
+
+  <br>
+
+  <select id="level">
+    <option value="4">Level 1 (4x4)</option>
+    <option value="6" disabled>Level 2 (6x6 🔒)</option>
+  </select>
+
+  <button onclick="startGame()">Start</button>
+
+  <div class="grid" id="game"></div>
+</div>
+
+<!-- Popup -->
+<div class="popup" id="popup">
+  <div class="popup-content">
+    <h2>🏆 You Won!</h2>
+    <p id="result"></p>
+    <button onclick="closePopup()">OK</button>
+  </div>
+</div>
+
+<!-- Sounds -->
+<audio id="matchSound" src="https://www.soundjay.com/buttons/sounds/button-4.mp3"></audio>
+
+<!-- ✅ FIXED BACKGROUND MUSIC -->
+<audio id="bgMusic" loop>
+  <source src="https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3?filename=relaxing-145038.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+let symbolsBase = ['🍎','🍌','🍇','🍉','🍓','🍒','🥝','🍍'];
+let first = null, lock = false;
+let moves = 0, time = 0, timer;
+let musicStarted = false;
+
+/* 🎵 PLAY MUSIC (FIXED) */
+function playMusic() {
+  const music = document.getElementById("bgMusic");
+  music.volume = 0.5;
+
+  const playPromise = music.play();
+
+  if (playPromise !== undefined) {
+    playPromise.catch(() => {
+      console.log("Click again to enable sound");
+    });
+  }
+}
+
+/* 🎵 TOGGLE MUSIC */
+function toggleMusic() {
+  let music = document.getElementById("bgMusic");
+  if (music.paused) {
+    music.play();
+  } else {
+    music.pause();
+  }
+}
+
+/* START GAME */
+function startGame() {
+  playMusic(); // ✅ music starts here
+
+  clearInterval(timer);
+  moves = 0;
+  time = 0;
+  first = null;
+
+  document.getElementById("moves").textContent = moves;
+  document.getElementById("time").textContent = time;
+
+  timer = setInterval(() => {
+    time++;
+    document.getElementById("time").textContent = time;
+  }, 1000);
+
+  const size = document.getElementById("level").value;
+  const total = size * size;
+
+  let symbols = symbolsBase.slice(0, total/2);
+  let cards = [...symbols, ...symbols].sort(() => 0.5 - Math.random());
+
+  const game = document.getElementById("game");
+  game.innerHTML = "";
+  game.style.gridTemplateColumns = `repeat(${size}, 70px)`;
+
+  cards.forEach(symbol => {
+    const card = document.createElement("div");
+    card.classList.add("card");
+    card.dataset.symbol = symbol;
+
+    card.innerHTML = `
+      <div class="inner">
+        <div class="front"></div>
+        <div class="back">${symbol}</div>
+      </div>
+    `;
+
+    card.onclick = () => {
+      if (lock || card.classList.contains("flipped")) return;
+
+      card.classList.add("flipped");
+
+      if (!first) {
+        first = card;
+      } else {
+        moves++;
+        document.getElementById("moves").textContent = moves;
+
+        if (first.dataset.symbol === card.dataset.symbol) {
+          first.classList.add("matched");
+          card.classList.add("matched");
+          document.getElementById("matchSound").play();
+          first = null;
+
+          if (document.querySelectorAll(".matched").length === cards.length) {
+            clearInterval(timer);
+
+            document.getElementById("result").textContent =
+              `${moves} moves, ${time}s`;
+
+            document.getElementById("popup").style.display = "flex";
+
+            saveHighScore(moves);
+            unlockLevel();
+          }
+
+        } else {
+          lock = true;
+          setTimeout(() => {
+            first.classList.remove("flipped");
+            card.classList.remove("flipped");
+            first = null;
+            lock = false;
+          }, 800);
+        }
+      }
+    };
+
+    game.appendChild(card);
+  });
+}
+
+/* CLICK ANYWHERE FIX */
+document.body.addEventListener("click", () => {
+  const music = document.getElementById("bgMusic");
+  if (music.paused) {
+    music.play().catch(() => {});
+  }
+}, { once: true });
+
+function closePopup() {
+  document.getElementById("popup").style.display = "none";
+}
+
+function toggleDarkMode() {
+  document.body.classList.toggle("dark");
+}
+
+function saveHighScore(moves) {
+  let best = localStorage.getItem("best");
+  if (!best || moves < best) {
+    localStorage.setItem("best", moves);
+  }
+  document.getElementById("best").textContent = localStorage.getItem("best");
+}
+
+function unlockLevel() {
+  localStorage.setItem("level2", true);
+  document.querySelector("#level option[value='6']").disabled = false;
+}
+
+function loadData() {
+  document.getElementById("best").textContent =
+    localStorage.getItem("best") || "-";
+
+  if (localStorage.getItem("level2")) {
+    document.querySelector("#level option[value='6']").disabled = false;
+  }
+}
+
+loadData();
+</script>
+
+</body>
+</html>
